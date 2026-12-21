@@ -18,6 +18,16 @@ public interface TransactionRepository extends JpaRepository<Transaction, UUID> 
     @EntityGraph(attributePaths = "account")
     List<Transaction> findByUserIdAndCategoryNameIgnoreCaseOrderByOccurredAtDesc(UUID userId, String categoryName);
 
+    @EntityGraph(attributePaths = "account")
+    List<Transaction> findByUserIdAndTypeOrderByOccurredAtDesc(UUID userId, TransactionType type);
+
+    @EntityGraph(attributePaths = "account")
+    List<Transaction> findByUserIdAndOccurredAtBetweenOrderByOccurredAtDesc(
+            UUID userId,
+            Instant start,
+            Instant end
+    );
+
     List<Transaction> findByUserIdAndTypeAndOccurredAtBetween(
             UUID userId,
             TransactionType type,
@@ -25,5 +35,6 @@ public interface TransactionRepository extends JpaRepository<Transaction, UUID> 
             Instant end
     );
 
+    @EntityGraph(attributePaths = "account")
     Optional<Transaction> findByIdAndUserId(UUID id, UUID userId);
 }
