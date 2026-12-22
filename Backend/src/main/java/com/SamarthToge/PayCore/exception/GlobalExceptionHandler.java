@@ -2,6 +2,7 @@ package com.SamarthToge.PayCore.exception;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -112,7 +113,11 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         );
     }
 
-    @ExceptionHandler({InsufficientBalanceException.class, IllegalStateException.class})
+    @ExceptionHandler({
+            InsufficientBalanceException.class,
+            IdempotencyConflictException.class,
+            IllegalStateException.class
+    })
     public ProblemDetail handleConflict(
             RuntimeException ex,
             HttpServletRequest request
@@ -122,6 +127,34 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
                 "Business Rule Conflict",
                 ex.getMessage(),
                 "https://paycore.local/errors/conflict",
+                request
+        );
+    }
+
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ProblemDetail handleDataIntegrityViolation(
+            DataIntegrityViolationException ex,
+            HttpServletRequest request
+    ) {
+        return buildProblem(
+                HttpStatus.CONFLICT,
+                "Data Integrity Conflict",
+                "Operation conflicts with an existing unique record or payment reference",
+                "https://paycore.local/errors/data-conflict",
+                request
+        );
+    }
+
+    @ExceptionHandler(InvalidSignatureException.class)
+    public ProblemDetail handleInvalidSignature(
+            InvalidSignatureException ex,
+            HttpServletRequest request
+    ) {
+        return buildProblem(
+                HttpStatus.BAD_REQUEST,
+                "Invalid Payment Signature",
+                ex.getMessage(),
+                "https://paycore.local/errors/invalid-signature",
                 request
         );
     }
