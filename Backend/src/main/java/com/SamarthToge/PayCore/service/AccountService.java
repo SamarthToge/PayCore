@@ -1,5 +1,6 @@
 package com.SamarthToge.PayCore.service;
 
+import com.SamarthToge.PayCore.cache.DashboardCacheStore;
 import com.SamarthToge.PayCore.dto.AccountResponse;
 import com.SamarthToge.PayCore.dto.CreateAccountRequest;
 import com.SamarthToge.PayCore.exception.ResourceNotFoundException;
@@ -20,6 +21,7 @@ import java.util.UUID;
 public class AccountService {
 
     private final AccountRepository accountRepository;
+    private final DashboardCacheStore dashboardCacheStore;
 
     @Transactional
     public AccountResponse createAccount(UUID userId, CreateAccountRequest request) {
@@ -34,7 +36,9 @@ public class AccountService {
                 .balancePaise(request.initialBalancePaise())
                 .build();
 
-        return AccountResponse.from(accountRepository.save(account));
+        AccountResponse saved = AccountResponse.from(accountRepository.save(account));
+        dashboardCacheStore.evictUser(userId);
+        return saved;
     }
 
     @Transactional(readOnly = true)

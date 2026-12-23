@@ -1,5 +1,6 @@
 package com.SamarthToge.PayCore.service;
 
+import com.SamarthToge.PayCore.cache.DashboardCacheStore;
 import com.SamarthToge.PayCore.dto.CreateLoanRequest;
 import com.SamarthToge.PayCore.dto.LoanResponse;
 import com.SamarthToge.PayCore.dto.UpdateLoanRequest;
@@ -22,6 +23,7 @@ import java.util.UUID;
 public class LoanService {
 
     private final LoanRepository loanRepository;
+    private final DashboardCacheStore dashboardCacheStore;
 
     @Transactional
     public LoanResponse createLoan(UUID userId, CreateLoanRequest request) {
@@ -35,7 +37,9 @@ public class LoanService {
                 .dueDate(request.dueDate())
                 .build();
 
-        return LoanResponse.from(loanRepository.save(loan));
+        LoanResponse saved = LoanResponse.from(loanRepository.save(loan));
+        dashboardCacheStore.evictUser(userId);
+        return saved;
     }
 
     @Transactional(readOnly = true)
@@ -77,7 +81,9 @@ public class LoanService {
             loan.recordPayment(request.paymentPaise());
         }
 
-        return LoanResponse.from(loanRepository.save(loan));
+        LoanResponse updated = LoanResponse.from(loanRepository.save(loan));
+        dashboardCacheStore.evictUser(userId);
+        return updated;
     }
 
     @Transactional
@@ -85,5 +91,6 @@ public class LoanService {
         Loan loan = loanRepository.findByIdAndUserId(loanId, userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Loan not found: " + loanId));
         loanRepository.delete(loan);
+        dashboardCacheStore.evictUser(userId);
     }
 }

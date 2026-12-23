@@ -1,5 +1,6 @@
 package com.SamarthToge.PayCore.service;
 
+import com.SamarthToge.PayCore.cache.DashboardCacheStore;
 import com.SamarthToge.PayCore.dto.CreateGoalRequest;
 import com.SamarthToge.PayCore.dto.GoalResponse;
 import com.SamarthToge.PayCore.dto.UpdateGoalRequest;
@@ -22,6 +23,7 @@ import java.util.UUID;
 public class GoalService {
 
     private final GoalRepository goalRepository;
+    private final DashboardCacheStore dashboardCacheStore;
 
     @Transactional
     public GoalResponse createGoal(UUID userId, CreateGoalRequest request) {
@@ -38,7 +40,9 @@ public class GoalService {
             goal.contribute(request.initialSavedAmountPaise());
         }
 
-        return GoalResponse.from(goalRepository.save(goal));
+        GoalResponse saved = GoalResponse.from(goalRepository.save(goal));
+        dashboardCacheStore.evictUser(userId);
+        return saved;
     }
 
     @Transactional(readOnly = true)
@@ -87,7 +91,9 @@ public class GoalService {
             goal.contribute(request.contributionPaise());
         }
 
-        return GoalResponse.from(goalRepository.save(goal));
+        GoalResponse updated = GoalResponse.from(goalRepository.save(goal));
+        dashboardCacheStore.evictUser(userId);
+        return updated;
     }
 
     @Transactional
@@ -95,5 +101,6 @@ public class GoalService {
         Goal goal = goalRepository.findByIdAndUserId(goalId, userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Goal not found: " + goalId));
         goalRepository.delete(goal);
+        dashboardCacheStore.evictUser(userId);
     }
 }

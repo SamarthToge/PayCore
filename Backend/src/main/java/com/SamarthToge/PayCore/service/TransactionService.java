@@ -1,5 +1,6 @@
 package com.SamarthToge.PayCore.service;
 
+import com.SamarthToge.PayCore.cache.DashboardCacheStore;
 import com.SamarthToge.PayCore.dto.CreateTransactionRequest;
 import com.SamarthToge.PayCore.dto.TransactionResponse;
 import com.SamarthToge.PayCore.dto.UpdateTransactionRequest;
@@ -8,6 +9,7 @@ import com.SamarthToge.PayCore.exception.ResourceNotFoundException;
 import com.SamarthToge.PayCore.model.Account;
 import com.SamarthToge.PayCore.model.Transaction;
 import com.SamarthToge.PayCore.model.TransactionType;
+import com.SamarthToge.PayCore.observability.Audited;
 import com.SamarthToge.PayCore.repository.AccountRepository;
 import com.SamarthToge.PayCore.repository.TransactionRepository;
 import lombok.RequiredArgsConstructor;
@@ -27,7 +29,9 @@ public class TransactionService {
 
     private final TransactionRepository transactionRepository;
     private final AccountRepository accountRepository;
+    private final DashboardCacheStore dashboardCacheStore;
 
+    @Audited(action = "CREATE_TRANSACTION")
     @Transactional
     public TransactionResponse createTransaction(UUID userId, CreateTransactionRequest request) {
         Account account = accountRepository.findByIdAndUserId(request.accountId(), userId)
@@ -54,7 +58,9 @@ public class TransactionService {
                 .occurredAt(request.occurredAt() != null ? request.occurredAt() : Instant.now())
                 .build();
 
-        return TransactionResponse.from(transactionRepository.save(transaction));
+        TransactionResponse saved = TransactionResponse.from(transactionRepository.save(transaction));
+        dashboardCacheStore.evictUser(userId);
+        return saved;
     }
 
     @Transactional(readOnly = true)
@@ -98,9 +104,12 @@ public class TransactionService {
             transaction.setOccurredAt(request.occurredAt());
         }
 
-        return TransactionResponse.from(transactionRepository.save(transaction));
+        TransactionResponse updated = TransactionResponse.from(transactionRepository.save(transaction));
+        dashboardCacheStore.evictUser(userId);
+        return updated;
     }
 
+    @Audited(action = "DELETE_TRANSACTION")
     @Transactional
     public void deleteTransaction(UUID userId, UUID transactionId) {
         Transaction transaction = transactionRepository.findByIdAndUserId(transactionId, userId)
@@ -108,6 +117,7 @@ public class TransactionService {
 
         reverseBalanceEffect(transaction.getAccount(), transaction.getType(), transaction.getAmountPaise());
         transactionRepository.delete(transaction);
+        dashboardCacheStore.evictUser(userId);
     }
 
     private void applyBalanceEffect(Account account, TransactionType type, long amountPaise) {

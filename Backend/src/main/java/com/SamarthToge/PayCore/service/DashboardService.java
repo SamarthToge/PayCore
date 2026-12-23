@@ -1,5 +1,6 @@
 package com.SamarthToge.PayCore.service;
 
+import com.SamarthToge.PayCore.cache.DashboardCacheStore;
 import com.SamarthToge.PayCore.dto.AccountResponse;
 import com.SamarthToge.PayCore.dto.CategorySummaryResponse;
 import com.SamarthToge.PayCore.dto.DashboardSummaryResponse;
@@ -14,10 +15,14 @@ import com.SamarthToge.PayCore.repository.AccountRepository;
 import com.SamarthToge.PayCore.repository.GoalRepository;
 import com.SamarthToge.PayCore.repository.LoanRepository;
 import com.SamarthToge.PayCore.repository.TransactionRepository;
-import lombok.RequiredArgsConstructor;
+import io.micrometer.core.instrument.MeterRegistry;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.YearMonth;
 import java.time.ZoneOffset;
@@ -25,23 +30,64 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Aggregates accounts, monthly cashflow, category breakdown, goals, and peer loans for the dashboard.
+ * Aggregates accounts, monthly cashflow, category breakdown, goals, and peer loans
+ * using cache-aside lookup so cache hits avoid database connections.
  */
 @Service
-@RequiredArgsConstructor
 public class DashboardService {
 
     private final AccountRepository accountRepository;
     private final TransactionRepository transactionRepository;
     private final GoalRepository goalRepository;
     private final LoanRepository loanRepository;
+    private final DashboardCacheStore dashboardCacheStore;
+    private final ObjectProvider<MeterRegistry> meterRegistryProvider;
+    private final TransactionTemplate readOnlyTx;
+    private final Duration cacheTtl;
 
-    @Transactional(readOnly = true)
+    public DashboardService(
+            AccountRepository accountRepository,
+            TransactionRepository transactionRepository,
+            GoalRepository goalRepository,
+            LoanRepository loanRepository,
+            DashboardCacheStore dashboardCacheStore,
+            ObjectProvider<MeterRegistry> meterRegistryProvider,
+            PlatformTransactionManager transactionManager,
+            @Value("${paycore.dashboard-cache.ttl-seconds:300}") long cacheTtlSeconds
+    ) {
+        this.accountRepository = accountRepository;
+        this.transactionRepository = transactionRepository;
+        this.goalRepository = goalRepository;
+        this.loanRepository = loanRepository;
+        this.dashboardCacheStore = dashboardCacheStore;
+        this.meterRegistryProvider = meterRegistryProvider;
+        this.readOnlyTx = new TransactionTemplate(transactionManager);
+        this.readOnlyTx.setReadOnly(true);
+        this.cacheTtl = Duration.ofSeconds(Math.max(1L, cacheTtlSeconds));
+    }
+
     public DashboardSummaryResponse getSummary(UUID userId, YearMonth requestedMonth) {
         YearMonth month = requestedMonth != null ? requestedMonth : YearMonth.now(ZoneOffset.UTC);
+
+        Optional<DashboardSummaryResponse> cached = dashboardCacheStore.get(userId, month);
+        if (cached.isPresent()) {
+            recordCacheMetric("hit");
+            return cached.get();
+        }
+
+        recordCacheMetric("miss");
+        DashboardSummaryResponse computed = readOnlyTx.execute(status -> computeSummary(userId, month));
+        if (computed != null) {
+            dashboardCacheStore.put(userId, month, computed, cacheTtl);
+        }
+        return computed;
+    }
+
+    private DashboardSummaryResponse computeSummary(UUID userId, YearMonth month) {
         Instant start = month.atDay(1).atStartOfDay(ZoneOffset.UTC).toInstant();
         Instant end = month.plusMonths(1).atDay(1).atStartOfDay(ZoneOffset.UTC).toInstant();
 
@@ -122,6 +168,13 @@ public class DashboardService {
                 accounts.stream().map(AccountResponse::from).toList(),
                 categoryBreakdown
         );
+    }
+
+    private void recordCacheMetric(String result) {
+        MeterRegistry registry = meterRegistryProvider.getIfAvailable();
+        if (registry != null) {
+            registry.counter("paycore.dashboard.cache", "result", result).increment();
+        }
     }
 
     private record CategoryKey(String categoryName, TransactionType type) {

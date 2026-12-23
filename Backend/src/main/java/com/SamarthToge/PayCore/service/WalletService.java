@@ -17,6 +17,7 @@ import com.SamarthToge.PayCore.model.WalletLedgerEntry;
 import com.SamarthToge.PayCore.model.WalletOperationType;
 import com.SamarthToge.PayCore.model.WalletStatus;
 import com.SamarthToge.PayCore.model.WalletTopUpOrder;
+import com.SamarthToge.PayCore.observability.Audited;
 import com.SamarthToge.PayCore.repository.WalletLedgerEntryRepository;
 import com.SamarthToge.PayCore.repository.WalletRepository;
 import com.SamarthToge.PayCore.repository.WalletTopUpOrderRepository;
@@ -120,6 +121,7 @@ public class WalletService {
         return TopUpOrderResponse.from(saved, signatureVerifier.getKeyId(), signatureVerifier.isTestMode());
     }
 
+    @Audited(action = "WALLET_TOPUP_VERIFY")
     public WalletLedgerEntryResponse verifyAndCreditTopUp(
             UUID userId,
             String idempotencyKey,
@@ -144,6 +146,7 @@ public class WalletService {
         return transactionTemplate.execute(status -> settleVerifiedTopUp(userId, request));
     }
 
+    @Audited(action = "WALLET_P2P_TRANSFER")
     public WalletTransferResponse transfer(
             UUID senderUserId,
             String idempotencyKey,
@@ -163,6 +166,7 @@ public class WalletService {
         );
     }
 
+    @Audited(action = "WALLET_RECONCILE")
     @Transactional(readOnly = true)
     public WalletReconciliationResponse reconcileAll() {
         List<Wallet> wallets = walletRepository.findAll();
